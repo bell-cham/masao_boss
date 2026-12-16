@@ -25,6 +25,8 @@ for(const [key,name] of Object.entries({
   art[key].src='assets/'+name;
 }
 const columns=[104,168,600,664], generator=W/2, MAX_HP=12;
+const PLAYER_MAX_HP=5;
+const bossStart=Object.entries(stageMap).find(([key,row])=>key.startsWith('map0-')&&row.includes('T'));
 const POWER_DELAY=.2, POWER_DURATION=2;
 const scoreHud=document.querySelector('#scores');
 const scoreValue=document.querySelector('#score-value');
@@ -32,14 +34,15 @@ const highValue=document.querySelector('#high-value');
 const normal=['volley','gas','turtles','charge','dash','ricochet','mines','fly','wave'];
 const late=['rain','overload','chainBomb'];
 const names={chainBomb:'鎖からの大型爆弾',volley:'帯電鉄球 10連射',gas:'毒ガス警報',turtles:'亀を召喚',charge:'帯電装甲',dash:'突進',ricochet:'跳弾',mines:'時限機雷',fly:'タンク噴射',wave:'床面衝撃波',rain:'鉄球の雨',overload:'工場回路の過負荷',guard:'発電装置から離れろ！'};
-let state='title', p,b, shots, fx, zones, attack, cooldown, bag, time,electric,powerDelay,genLock,near,guardLock,gas,shield,tank,escape,bombs;
+let state='title', p,b, shots, fx, zones, attack, cooldown, bag, time,electric,powerDelay,genLock,near,guardLock,gas,gasAge,shield,tank,escape,bombs,victorySent;
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi));
 const between=(a,b)=>a+Math.random()*(b-a);
 function start(){
-  p={x:62,y:FLOOR,h:29,hp:5,vy:0,dir:1,inv:0};
-  b={x:473,y:FLOOR,h:53,hp:MAX_HP,dir:-1,inv:0,vy:0,generatorStop:0,generatorVisit:false};
+  p={x:62,y:FLOOR,h:29,hp:PLAYER_MAX_HP,vy:0,dir:1,inv:0};
+  b={x:bossStart?bossStart[1].indexOf('T')*TILE+25:473,y:FLOOR,h:53,hp:MAX_HP,dir:-1,inv:0,vy:0,generatorStop:0,generatorVisit:false};
   shots=[];fx=[];zones=[];bag=[];attack=null; tank=null; escape=null; bombs=[];
   time=electric=powerDelay=genLock=near=guardLock=gas=shield=0;cooldown=1;
+  gasAge=GAS_DURATION;victorySent=false;
   state='play';
 }
 function sparks(x,y,color,count=16){
@@ -64,14 +67,15 @@ function hitBoss(color,damage=1){
   if(b.inv>0||state!=='play')return false;
   const previousHP=b.hp;
   b.hp=Math.max(0,b.hp-damage);
-  api.setBossHP(b.hp);b.inv=.56;sparks(b.x,b.y-26,color,24);
+  if(b.hp>0)api.setBossHP(b.hp);
+  b.inv=.56;sparks(b.x,b.y-26,color,24);
   if(previousHP>3&&b.hp<=3){
     tank={x:b.x-b.dir*17,y:b.y-37,vx:-b.dir*126,vy:-163,angle:0};
     sparks(tank.x,tank.y,'#fa70be',33);
     if(attack?.type==='fly'){attack=null;cooldown=.5+ATTACK_EXTRA_PAUSE}
     bag=[];
   }
-  if(!b.hp){state='win';sparks(b.x,b.y-24,'#fff29c',45)}
+  if(!b.hp){state='win';attack=null;sparks(b.x,b.y-24,'#fff29c',45)}
   return true;
 }
 function power(){
@@ -91,6 +95,7 @@ function setupIronShots(){
   if(mp.jmSet.ironShotConfigured)return;
   const original=mp.jmSet;
   mp.jmSet=function(x,y,kind){
+    if(state!=='play')return;
     const slot=this.co_jm.slice(0,2).find(shot=>shot.c<=0);
     original.call(this,x,y,kind);
     if(slot&&(slot.c===101||slot.c===106)){
@@ -107,20 +112,22 @@ function checkIronShots(){
     const from=x-shot.vx;
     const touches=(center,left,right,top,bottom)=>
       Math.max(from,x)+5>=center-left&&Math.min(from,x)-5<=center+right&&y+5>=top&&y-5<=bottom;
-    if(touches(generator,20,20,FLOOR-37,FLOOR)&&power()){
-      sparks(generator,FLOOR-19,'#ffe6a5',4);
-    }else if(touches(b.x,20,20,b.y-b.h,b.y)){
+    if(touches(b.x,20,20,b.y-b.h,b.y)){
       if(shield>0){
         const direction=-Math.sign(shot.vx);
-        fire(b.x+direction*25,y,direction*IRON_SPEED/FRAME_SECONDS,0,'reflected');
-        sparks(b.x+direction*20,y,'#fff4ad',16);
+        const impactX=b.x+direction*25;
+        fire(impactX,y,direction*IRON_SPEED/FRAME_SECONDS,0,'reflected');
+        sparks(impactX,y,'#fff4ad',16);
       }else{
         hitBoss('#ff92d5');
       }
+    }else if(touches(generator,20,20,FLOOR-37,FLOOR)&&power()){
+      sparks(generator,FLOOR-19,'#ffe6a5',4);
     }else continue;
     shot.c=0;
     mp.jm_kazu=Math.max(0,mp.jm_kazu-1);
     sparks(x,y,'#d5dced',8);
+    if(state!=='play')break;
   }
 }
 function nextAttack(){
@@ -152,7 +159,7 @@ function runAttack(dt){
   if(t>=0){
     switch(a.type){
       case 'volley': interval(a,t,.10,10,()=>aimed(VOLLEY_SPEED));break;
-      case 'gas': gas=50*Math.min(1,t/.10,Math.max(0,(GAS_DURATION-t)/.10));break;
+      case 'gas': interval(a,t,1,1,()=>{gasAge=0});break;
       case 'chainBomb': {
         const lift=clamp((t-.38)/.56,0,1);
         const descent=clamp((t-1.62)/.78,0,1);
@@ -244,15 +251,16 @@ function runAttack(dt){
       });break;
     }
   }
-  if(attack===a&&a.t>=a.duration){attack=null;gas=0;cooldown=(b.hp<=3?.57:.80)+ATTACK_EXTRA_PAUSE}
+  if(attack===a&&a.t>=a.duration){attack=null;cooldown=(b.hp<=3?.57:.80)+ATTACK_EXTRA_PAUSE}
 }
 function update(dt){
   time+=dt;
   if(tank&&tank.y<FLOOR-13){tank.x=clamp(tank.x+tank.vx*dt,20,W-20);tank.vy+=760*dt;tank.y=Math.min(FLOOR-13,tank.y+tank.vy*dt);tank.angle+=dt*4}
   for(const f of fx){f.life-=dt;f.x+=f.vx*dt;f.y+=f.vy*dt;f.vy+=280*dt}
   fx=fx.filter(f=>f.life>0);
-  if(state==='lose'){advanceEscape(dt);return}
-  if(state!=='play')return;
+  if(state==='lose')advanceEscape(dt);
+  gasAge=Math.min(GAS_DURATION,gasAge+dt);
+  gas=50*Math.min(1,gasAge/.10,(GAS_DURATION-gasAge)/.10);
   for(const entity of [p,b])entity.inv=Math.max(0,entity.inv-dt);
   if(powerDelay>0){
     powerDelay-=dt;
@@ -264,17 +272,20 @@ function update(dt){
     }
   }else electric=Math.max(0,electric-dt);
   genLock=Math.max(0,genLock-dt);guardLock=Math.max(0,guardLock-dt);shield=Math.max(0,shield-dt);
+  if(state==='play')updateBattle(dt);
+  updateReleasedAttacks(dt);
+}
+function updateBattle(dt){
   p.x=clamp(api.getMyXReal()+16-LEFT,16,W-16);
   if(p.x!==api.getMyXReal()+16-LEFT){api.setMyXReal(p.x-16+LEFT);api.setMyVX(0)}
   p.y=api.getMyYReal()+32-ORIGIN;
   p.dir=api.getMyDirection()===1?1:-1;
   p.vy=api.getMyVY();
   p.hp=api.getMyHP();
-  if(p.hp<=0||engine.mp.co_j.c>=200){startEscape();return}
-  if(state!=='play')return;
+  if(p.hp<=0||engine.mp.co_j.c>=200){p.hp=0;startEscape();return}
   near=Math.abs(p.x-generator)<66&&p.y>FLOOR-55?near+dt:0;
   if(near>=1.4&&guardLock===0&&b.y>=FLOOR-1){
-    gas=0;near=0;guardLock=4.2;begin('guard');attack.target=generator;
+    near=0;guardLock=4.2;begin('guard');attack.target=generator;
     attack.dir=Math.sign(generator-b.x)||Math.sign(p.x-b.x)||1;
   }
   const priorX=b.x;
@@ -299,6 +310,8 @@ function update(dt){
   if(!electric||!columns.some(x=>Math.abs(b.x-x)<24))b.electricTouch=false;
   if(gas>0&&p.y>FLOOR-gas)hitPlayer(p.x);
   if(overlaps(p.x,p.y,p.h,10,b,20))hitPlayer(b.x,true);
+}
+function updateReleasedAttacks(dt){
   updateBombs(dt);
   for(const s of shots){
     s.life-=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;
@@ -313,7 +326,11 @@ function update(dt){
       const large=s.kind==='flightBomb';
       zones.push({kind:'mine',x:s.x,t:0,wind:large?0:.10,duration:large?.48:.26,h:large?64:25,w:large?64:32});
     }
-    if(s.life>0&&s.x+s.r>p.x-10&&s.x-s.r<p.x+10&&s.y+s.r>p.y-p.h&&s.y-s.r<p.y){hitPlayer(s.x);s.life=0}
+    if(s.kind==='reflected'&&engine.mp.maps.getBGCode(s.x+LEFT+Math.sign(s.vx)*s.r,s.y+ORIGIN)>=20){
+      s.life=0;
+      sparks(s.x,s.y,'#fff4ad',6);
+    }
+    if(state==='play'&&s.life>0&&s.x+s.r>p.x-10&&s.x-s.r<p.x+10&&s.y+s.r>p.y-p.h&&s.y-s.r<p.y){hitPlayer(s.x);s.life=0}
   }
   shots=shots.filter(s=>s.life>0&&s.x>-20&&s.x<W+20&&s.y>CEILING-8&&s.y<FLOOR+8);
   for(const z of zones){
@@ -323,6 +340,13 @@ function update(dt){
     if(Math.abs(p.x-z.x)<z.w/2+9&&p.y>y-z.h/2&&p.y-p.h<y+z.h/2)hitPlayer(z.x);
   }
   zones=zones.filter(z=>z.t<z.wind+z.duration);
+}
+function hasReleasedAttacks(){
+  const mp=engine.mp;
+  return shots.length>0||zones.length>0||bombs.length>0||fx.length>0||
+    gasAge<GAS_DURATION||powerDelay>0||electric>0||
+    mp.co_m.some(projectile=>projectile.c===PIKACHU_ELECTRIC)||
+    mp.co_jm.some(projectile=>projectile.c>0);
 }
 function ease(t){return t*t*(3-2*t)}
 function updateBombs(dt){
@@ -373,6 +397,8 @@ function updateBombs(dt){
 function startEscape(){
   if(state!=='play')return;
   state='lose';
+  p.hp=0;
+  near=0;
   attack=null;
   escape={t:0,x:b.x+b.dir*14,y:b.y,tip:CEILING};
 }
@@ -497,8 +523,6 @@ function background(){
     if(powerDelay>0)for(let y=CEILING+22;y<FLOOR;y+=17)
       box(x+(Math.floor(time*80+y)%5)-2,y,1,1,'#e5da93');
     if(electric>0)bolt(x,CEILING,FLOOR);
-    sprite('map',384,192,32,32,x-16,CEILING);
-    sprite('map',384,192,32,32,x-16,FLOOR-26,32,26);
   }
   box(generator-22,FLOOR-37,44,36,'#1b2031');
   sprite('map',384,192,32,32,generator-20,FLOOR-36,40,36);
@@ -610,13 +634,13 @@ function drawEffects(){
     }
     for(let k=1;k<=5;k++){
       const x=s.x-s.vx*k*.009,y=s.y-s.vy*k*.009;
-      box(x,y,k<=2?2:1,1,k<=2?'#b2efff':'#5e90d2a0');
+      box(x,y,k<=2?2:1,1,s.kind==='reflected'?(k<=2?'#fff4ad':'#f5ab55a0'):(k<=2?'#b2efff':'#5e90d2a0'));
     }
     const rows=[5,8,10,10,10,8,5];
     rows.forEach((width,i)=>box(s.x-Math.floor(width/2),s.y+i-3,width,1,i<3?'#728598':'#435369'));
     box(s.x-3,s.y-2,4,1,'#afd2e3');
     box(s.x-3,s.y-1,2,1,'#e8f8ff');
-    line([[s.x-7,s.y+1],[s.x-4,s.y-3],[s.x,s.y+2],[s.x+5,s.y-2],[s.x+7,s.y]],'#9be9ff');
+    line([[s.x-7,s.y+1],[s.x-4,s.y-3],[s.x,s.y+2],[s.x+5,s.y-2],[s.x+7,s.y]],s.kind==='reflected'?'#ffe68e':'#9be9ff');
 
   }
 }
@@ -671,21 +695,13 @@ const params={
   filename_title:'assets/t_g_e.png',
   filename_ending:'assets/clear.webp',
   filename_gameover:'assets/gameover.png',
-  layer_mode:'1', score_v:'2', boss_name:'CANNON', boss2_name:'CANNON',
+  layer_mode:'2', score_v:'2', boss_name:'CANNON', boss2_name:'CANNON',
   boss2_type:'7', boss_destroy_type:'2', boss_destroy:'2', boss_hp_max:String(MAX_HP),
   j_tokugi:'1', j_tail_hf:'1', j_fire_equip:'2', j_fire_type:'3',
   time_max:'0', pause_switch:'2', game_speed:String(GAME_SPEED),
-  stage_max:'1', se_switch:'2', scorecolor_red:'225',scorecolor_green:'226',scorecolor_blue:'242'
+  stage_max:'1', se_switch:'2', scorecolor_red:'225',scorecolor_green:'226',scorecolor_blue:'242',
+  ...stageMap
 };
-for(let row=0;row<30;row++){
-  const tiles=Array(180).fill('.');
-  if(row===CEILING_ROW||row===FLOOR_ROW){for(let col=0;col<=ARENA_TILES;col++)tiles[col]='c'}
-  if(row>CEILING_ROW&&row<FLOOR_ROW)tiles[ARENA_TILES]='c';
-  if(row===FLOOR_ROW-1){tiles[2]='A';tiles[14]='T'}
-  for(let part=0;part<3;part++){
-    params['map'+part+'-'+row]=tiles.slice(part*60,part*60+60).join('');
-  }
-}
 function playFrame(graphics,mode,viewX,viewY,jss){
   api=jss;
   if(engine.mp.ml_mode===110)return;
@@ -694,8 +710,7 @@ function playFrame(graphics,mode,viewX,viewY,jss){
     start();
     setupIronShots();
     scoreHud.hidden=false;
-    api.setMyMaxHP(5);
-    api.showMyHP('HP');
+    api.setMyMaxHP(PLAYER_MAX_HP);
     engine.mp.score_v=false;
     // マップの T が設定したボス戦用のスクロールロックを解除する。
     // 横は通常ステージの追従処理に任せ、縦だけ上下限を同じ値にする。
@@ -716,6 +731,19 @@ function playFrame(graphics,mode,viewX,viewY,jss){
   }
   if(state==='play'&&api.getMyHP()>0&&engine.mp.co_j.c<200)checkIronShots();
   for(let step=0;step<4;step++)update(FRAME_SECONDS/4);
+  // 決着後は残弾の着弾や爆発まで描いてから、標準の結果画面に渡す。
+  if(state==='win'&&!victorySent){
+    engine.mp.j_muteki_c=Math.max(2,engine.mp.j_muteki_c);
+    if(!hasReleasedAttacks()){
+      victorySent=true;
+      api.setBossHP(0);
+    }
+  }
+  const player=engine.mp.co_j;
+  if(state==='lose'&&player.c===210&&player.c1>=15&&
+     (escape.t<CHAIN_DROP+CHAIN_LIFT||hasReleasedAttacks())){
+    player.c1=15;
+  }
   scoreValue.textContent=api.getScore();
   highValue.textContent=Math.max(api.getHighscore(),api.getScore());
   ctx=graphics._ctx;
@@ -737,10 +765,14 @@ function playFrame(graphics,mode,viewX,viewY,jss){
   drawFighters();
   for(const f of fx){ctx.globalAlpha=Math.max(0,f.life/f.max);box(f.x,f.y,f.size,f.size,f.color)}
   ctx.restore();
+  if(attack&&state==='play')text(names[attack.type],256,49,12,'#f7c0d9','center');
+  // 標準のHP表示を、攻撃エフェクトの描画後に重ねます。
+  api.showMyHP('HP');
+  engine.mp.drawScore();
+  engine.mp.j_hp_v=false;
   box(325,11,177,24,'#171b2bee');
   text('キャノン',331,27,11);
   for(let i=0;i<MAX_HP;i++)box(385+i*9,20,7,7,i<b.hp?(b.hp<=3?'#ffbd66':'#ef5b9e'):'#465265');
-  if(attack&&state==='play')text(names[attack.type],256,49,12,'#f7c0d9','center');
 }
 const game=new CanvasMasao.Game(params,'game',{
   extensions:[{inject(instance){engine=instance}}],
