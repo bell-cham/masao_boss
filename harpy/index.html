@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ハーピー戦 | CANVASまさお</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 2rem 1rem; color: #eee8ff; background: #151426; font-family: system-ui, sans-serif; }
+    main { max-width: 540px; margin: auto; }
+    h1 { margin: 0 0 1rem; font-size: 1.5rem; }
+    #game { background: #0c0b17; border: 1px solid #77709a; width: fit-content; max-width: 100%; }
+    #game canvas { max-width: 100%; height: auto; image-rendering: pixelated; display: block; }
+    .game-frame { position: relative; width: fit-content; max-width: 100%; }
+    .boss-hp { position: absolute; inset: 10px 12px auto auto; width: min(40%, 180px); padding: 6px 9px 8px; color: #e7edff; background: #101426eb; border-left: 2px solid #8bd9f7; pointer-events: none; font: 600 11px/1.2 system-ui, sans-serif; letter-spacing: .14em; }
+    .boss-hp__label { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+    .boss-hp__value { color: #b6daff; font-variant-numeric: tabular-nums; }
+    .boss-hp__track { display: block; height: 4px; background: #303c58; }
+    .boss-hp__fill { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #5088f8, #a1efff); transition: width .15s ease-out; }
+    .boss-hp--low .boss-hp__fill { background: linear-gradient(90deg, #b6589b, #ffc2d8); }
+    h2 { font-size: 1.1rem; margin-top: 1.6rem; }
+    dt { margin-top: .8rem; font-weight: 600; }
+    dd { margin: .15rem 0 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>ハーピー戦</h1>
+    <div class="game-frame">
+      <div id="game" aria-label="ハーピー戦のゲーム画面"></div>
+      <div id="boss-hp" class="boss-hp" role="progressbar" aria-label="ハーピーのHP" aria-valuemin="0" aria-valuemax="8" aria-valuenow="8" hidden>
+        <div class="boss-hp__label"><span>HARPY</span><span><span class="boss-hp__value"></span> / 8</span></div>
+        <span class="boss-hp__track"><span class="boss-hp__fill"></span></span>
+      </div>
+    </div>
+    <section aria-labelledby="controls">
+      <h2 id="controls">キーボード操作</h2>
+      <dl>
+        <dt>（←），（４）</dt>
+        <dd>左へ歩く。素早く２回押すと走る。</dd>
+        <dt>（→），（６）</dt>
+        <dd>右へ歩く。素早く２回押すと走る。</dd>
+        <dt>（スペース），（Ｚ）</dt>
+        <dd>ジャンプする。</dd>
+        <dt>（Ｐ）</dt>
+        <dd>ポーズ機能／解除。</dd>
+        <dt>（Ｔ）</dt>
+        <dd>タイトル画面に戻る。</dd>
+      </dl>
+      <p>ゲーム画面をマウスでクリックすると、ゲーム開始です。</p>
+    </section>
+  </main>
+  <script src="CanvasMasao.js"></script>
+  <script src="harpy.js"></script>
+</body>
+</html>

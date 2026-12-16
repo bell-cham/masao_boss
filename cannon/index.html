@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>キャノン戦 | CANVASまさお</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 2rem 1rem; color: #eee8ff; background: #151426; font-family: system-ui, sans-serif; }
+    main { max-width: 540px; margin: auto; }
+    h1 { margin: 0 0 1rem; font-size: 1.5rem; }
+    #game { background: #0c0b17; border: 1px solid #77709a; width: fit-content; max-width: 100%; }
+    #game canvas { max-width: 100%; height: auto; image-rendering: pixelated; display: block; }
+    .game-frame { position: relative; width: fit-content; max-width: 100%; }
+    #scores { position: absolute; top: 3.5%; left: 3%; display: grid; grid-template-columns: 10em 10em; gap: 6px; pointer-events: none; color: #e1e2f2; font: 600 clamp(9px, 2.5vw, 12px)/1.2 monospace; font-variant-numeric: tabular-nums; }
+    #scores[hidden] { display: none; }
+    #scores > span { display: grid; grid-template-columns: auto 1fr; gap: .35em; }
+    #scores b { text-align: right; }
+    h2 { font-size: 1.1rem; margin-top: 1.6rem; }
+    dt { margin-top: .8rem; font-weight: 600; }
+    dd { margin: .15rem 0 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>キャノン戦</h1>
+    <div class="game-frame">
+      <div id="game" aria-label="キャノン戦のゲーム画面"></div>
+      <div id="scores" hidden>
+        <span>SCORE <b id="score-value">0</b></span>
+        <span>HIGH <b id="high-value">0</b></span>
+      </div>
+    </div>
+    <section aria-labelledby="controls">
+      <h2 id="controls">キーボード操作</h2>
+      <dl>
+        <dt>（←），（４）</dt>
+        <dd>左へ歩く。素早く２回押すと走る。</dd>
+        <dt>（→），（６）</dt>
+        <dd>右へ歩く。素早く２回押すと走る。</dd>
+        <dt>（スペース），（Ｚ）</dt>
+        <dd>ジャンプする。</dd>
+        <dt>（Ｘ）</dt>
+        <dd>鉄球を撃つ。射程は2マスで、発電装置も起動できる。</dd>
+        <dt>（Ｐ）</dt>
+        <dd>ポーズ機能／解除。</dd>
+        <dt>（Ｔ）</dt>
+        <dd>タイトル画面に戻る。</dd>
+      </dl>
+      <p>ゲーム画面をマウスでクリックすると、ゲーム開始です。</p>
+    </section>
+  </main>
+  <script src="CanvasMasao.js"></script>
+  <script src="cannon.js"></script>
+</body>
+</html>
