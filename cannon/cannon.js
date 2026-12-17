@@ -15,11 +15,29 @@ const GUARD_DASH=1.16, GUARD_JUMP=1.16, GUARD_HEIGHT=152;
 const PIKACHU_ELECTRIC=100;
 const DASH_SPEED=300, GUARD_DASH_SPEED=390, VOLLEY_SPEED=150;
 const CHAIN_DROP=.36, CHAIN_LIFT=1.04;
+const CHAIN_HAND_X=8, CHAIN_HAND_HEIGHT=62;
 let ctx, api, engine, invisible;
+const walkFrames=[
+  ['walk-1','walk-2','walk-3','walk-4'],
+  ['late-walk-1','late-walk-2','late-walk-3','late-walk-4']
+];
+const WALK_FRAME_DISTANCE=10;
+const fighterFrames={
+  ...Object.fromEntries(walkFrames.flat().map(frame=>[frame,'cannon-actions/'+frame+'.png'])),
+  idle:'cannon-actions/idle.png', dash:'cannon-actions/dash.png',
+  fire:'cannon-actions/fire.png', crouch:'cannon-actions/crouch.png',
+  charge:'cannon-actions/charge.png', hover:'cannon-actions/hover.png',
+  jump:'cannon-actions/jump.png', chainHold:'cannon-actions/chain-hold.png',
+  recoil:'cannon-actions/recoil.png', lateIdle:'cannon-actions/late-idle.png',
+  lateDash:'cannon-actions/late-dash.png', lateChain:'cannon-actions/late-chain.png',
+  lateFire:'cannon-actions/late-fire.png', lateJump:'cannon-actions/late-jump.png',
+  lateCrouch:'cannon-actions/late-crouch.png', lateCharge:'cannon-actions/late-charge.png',
+  lateRecoil:'cannon-actions/late-recoil.png'
+};
 const art={};
 for(const [key,name] of Object.entries({
   map:'c_g_ele.webp', boss:'cannon.png',
-  body:'cannon-body.png', tank:'cannon-tank.png', chain:'chain.png'
+  body:'cannon-body.png', tank:'cannon-tank.png', chain:'chain.png', bomb:'cannon-bomb.png', ...fighterFrames
 })){
   art[key]=new Image();
   art[key].src='assets/'+name;
@@ -33,13 +51,12 @@ const scoreValue=document.querySelector('#score-value');
 const highValue=document.querySelector('#high-value');
 const normal=['volley','gas','turtles','charge','dash','ricochet','mines','fly','wave'];
 const late=['rain','overload','chainBomb'];
-const names={chainBomb:'鎖からの大型爆弾',volley:'帯電鉄球 10連射',gas:'毒ガス警報',turtles:'亀を召喚',charge:'帯電装甲',dash:'突進',ricochet:'跳弾',mines:'時限機雷',fly:'タンク噴射',wave:'床面衝撃波',rain:'鉄球の雨',overload:'工場回路の過負荷',guard:'発電装置から離れろ！'};
 let state='title', p,b, shots, fx, zones, attack, cooldown, bag, time,electric,powerDelay,genLock,near,guardLock,gas,gasAge,shield,tank,escape,bombs,victorySent;
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi));
 const between=(a,b)=>a+Math.random()*(b-a);
 function start(){
   p={x:62,y:FLOOR,h:29,hp:PLAYER_MAX_HP,vy:0,dir:1,inv:0};
-  b={x:bossStart?bossStart[1].indexOf('T')*TILE+25:473,y:FLOOR,h:53,hp:MAX_HP,dir:-1,inv:0,vy:0,generatorStop:0,generatorVisit:false};
+  b={x:bossStart?bossStart[1].indexOf('T')*TILE+25:473,y:FLOOR,h:53,hp:MAX_HP,dir:-1,inv:0,vy:0,generatorStop:0,generatorVisit:false,walking:false,walkDistance:0};
   shots=[];fx=[];zones=[];bag=[];attack=null; tank=null; escape=null; bombs=[];
   time=electric=powerDelay=genLock=near=guardLock=gas=shield=0;cooldown=1;
   gasAge=GAS_DURATION;victorySent=false;
@@ -289,6 +306,7 @@ function updateBattle(dt){
     attack.dir=Math.sign(generator-b.x)||Math.sign(p.x-b.x)||1;
   }
   const priorX=b.x;
+  b.walking=false;
   if(b.generatorStop>0){
     b.generatorStop=Math.max(0,b.generatorStop-dt);
   }else if(attack){
@@ -296,10 +314,16 @@ function updateBattle(dt){
     runAttack(dt);
   }else{
     b.dir=Math.sign(p.x-b.x)||1;
-    if(Math.abs(p.x-b.x)>100)b.x+=b.dir*(b.hp<=3?91:69)*dt;
+    if(Math.abs(p.x-b.x)>100){
+      const distance=(b.hp<=3?91:69)*dt;
+      b.x+=b.dir*distance;
+      b.walking=b.y>=FLOOR-1;
+      if(b.walking)b.walkDistance+=distance;
+    }
     if((cooldown-=dt)<=0)nextAttack();
   }
   checkBossGenerator(priorX);
+  if(b.generatorStop>0)b.walking=false;
   if(!attack||!['fly','guard','chainBomb'].includes(attack.type)){b.vy+=850*dt;b.y=Math.min(FLOOR,b.y+b.vy*dt);if(b.y===FLOOR)b.vy=0}
   if(electric>0)for(const x of columns){
     if(Math.abs(p.x-x)<19)hitPlayer(x,false,COLUMN_DAMAGE);
@@ -400,20 +424,20 @@ function startEscape(){
   p.hp=0;
   near=0;
   attack=null;
-  escape={t:0,x:b.x+b.dir*14,y:b.y,tip:CEILING};
+  escape={t:0,x:b.x-b.dir*CHAIN_HAND_X,y:b.y,tip:CEILING};
 }
 function advanceEscape(dt){
   if(!escape)return;
   escape.t+=dt;
   if(escape.t<CHAIN_DROP){
     const progress=escape.t/CHAIN_DROP;
-    escape.tip=CEILING+(escape.y-31-CEILING)*progress*progress;
+    escape.tip=CEILING+(escape.y-CHAIN_HAND_HEIGHT-CEILING)*progress*progress;
     return;
   }
   const progress=clamp((escape.t-CHAIN_DROP)/CHAIN_LIFT,0,1);
   const eased=progress*progress*(3-2*progress);
   b.y=escape.y+(CEILING-4-escape.y)*eased;
-  escape.tip=b.y-31;
+  escape.tip=b.y-CHAIN_HAND_HEIGHT;
 }
 function drawChain(x,tip){
   const height=Math.round(tip-CEILING);
@@ -476,8 +500,7 @@ function drawMine(zone){
   const {x,t,wind,duration,w,h}=zone;
   if(t<wind){
     const pulse=Math.floor(t*12)%2;
-    box(x-7,FLOOR-5,14,5,'#555a68');
-    box(x-5,FLOOR-7,10,2,'#828b98');
+    sprite('bomb',0,0,64,64,x-7,FLOOR-9,14,9);
     box(x-2,FLOOR-8,4,3,pulse?'#ff8c59':'#ffe3a0');
     for(let i=-Math.floor(w/10);i<=Math.floor(w/10);i++){
       box(x+i*5,FLOOR-1,2,1,pulse?'#b56b51':'#e7a274');
@@ -560,22 +583,11 @@ function drawBomb(bomb){
     ctx.globalAlpha=1;
     return;
   }
-  const {x,y,rotation}=bomb;
-  for(let dy=-31;dy<=31;dy++){
-    const half=Math.floor(Math.sqrt(32*32-dy*dy));
-    box(x-half,y+dy,half*2,1,dy<7?'#494358':'#2e293d');
-    if(dy>-24&&dy<7){
-      const offset=Math.floor(Math.sqrt(25*25-(dy+2)*(dy+2)));
-      box(x-offset-3,y+dy,Math.max(1,offset+5),1,'#665c70');
-    }
-  }
-  const stripeX=Math.sin(rotation)*13;
-  const stripeY=Math.cos(rotation)*13;
-  box(x+stripeX-10,y+stripeY-3,20,7,'#201c2b');
-  box(x+stripeX-7,y+stripeY-1,14,3,Math.floor(time*10)%2?'#f4a753':'#f37a61');
-  box(x-8,y-26,16,4,'#786c80');
-  box(x-4,y-31,8,4,'#b7a3a0');
-  box(x,y-31,2,2,'#ffd288');
+  ctx.save();
+  ctx.translate(Math.round(bomb.x),Math.round(bomb.y));
+  ctx.rotate(bomb.rotation);
+  sprite('bomb',0,0,64,64,-32,-32);
+  ctx.restore();
 }
 function drawEffects(){
   if(gas>0){
@@ -616,12 +628,13 @@ function drawEffects(){
       const markers=attack.type==='rain'?[p.x]:attack.spots;
       for(const x of markers){box(x-9,CEILING,18,FLOOR-CEILING,'#ed55a52f');box(x-9,CEILING,18,4,'#ff77b1')}
     }
-    if(['dash','guard'].includes(attack.type)){
-      const x=b.x+attack.dir*44;line([[x-attack.dir*7,FLOOR-31],[x,FLOOR-24],[x-attack.dir*7,FLOOR-17]],'#ffd692',3);
-    }
   }
   for(const s of shots){
     if(s.kind==='wave'){drawWave(s);continue}
+    if(s.kind==='flightBomb'){
+      sprite('bomb',0,0,64,64,s.x-8,s.y-8,16,16);
+      continue;
+    }
     if(s.kind==='blast'){
       const points=Array.from({length:8},(_,i)=>[
         s.x-s.vx*i*.007,
@@ -644,13 +657,47 @@ function drawEffects(){
 
   }
 }
+const attackFrames={
+  volley:'fire', gas:'crouch', turtles:'crouch', charge:'charge',
+  dash:'dash', ricochet:'fire', mines:'crouch', fly:'hover',
+  wave:'crouch', rain:'charge', overload:'charge'
+};
+const lateAttackFrames={dash:'lateDash',fire:'lateFire',crouch:'lateCrouch',charge:'lateCharge'};
+function fighterFrame(){
+  const latePhase=b.hp<=3;
+  if(!b.hp)return 'lateRecoil';
+  if(escape){
+    if(escape.t<CHAIN_DROP)return latePhase?'lateIdle':'idle';
+    return latePhase?'lateChain':'chainHold';
+  }
+  if(b.inv>.32)return latePhase?'lateRecoil':'recoil';
+  if(!attack){
+    if(b.walking){
+      const frames=walkFrames[latePhase?1:0];
+      return frames[Math.floor(b.walkDistance/WALK_FRAME_DISTANCE)%frames.length];
+    }
+    if(shield>0)return latePhase?'lateCharge':'charge';
+    return latePhase?'lateIdle':'idle';
+  }
+  const activeTime=attack.t-attack.wind;
+  if(attack.type==='guard'){
+    if(activeTime<GUARD_DASH)return latePhase?'lateDash':'dash';
+    return latePhase?'lateJump':'jump';
+  }
+  if(attack.type==='chainBomb'){
+    return activeTime<1.02?'lateChain':'lateFire';
+  }
+  const frame=attack.type==='fly'&&activeTime<0?'crouch':attackFrames[attack.type];
+  if(!latePhase)return frame??'idle';
+  return lateAttackFrames[frame]??'lateIdle';
+}
 function drawFighters(){
   if(tank){
     ctx.save();ctx.translate(tank.x,tank.y);ctx.rotate(tank.angle);
     sprite('tank',0,0,18,40,-9,-20);ctx.restore();
   }
-  if(b.hp>0&&(escape||b.inv<=0||Math.floor(time*23)%3!==0)){
-    const active=shield>0&&!escape;
+  if((b.hp>0||b.inv>0)&&(escape||b.inv<=0||Math.floor(time*23)%3!==0)){
+    const active=b.hp>0&&shield>0&&!escape;
     if(active){
       const tick=Math.floor(time*31);
       for(let i=0;i<28;i++){
@@ -667,7 +714,9 @@ function drawFighters(){
     ctx.save();
     if(escape){ctx.beginPath();ctx.rect(0,CEILING,W,FLOOR-CEILING);ctx.clip()}
     ctx.translate(Math.round(b.x),Math.round(b.y));ctx.scale(-b.dir,1);
-    sprite(b.hp>3?'boss':'body',0,0,64,64,-34,-64,64,64);ctx.restore();
+    const frame=fighterFrame();
+    const pose=art[frame].naturalWidth?frame:b.hp>3?'boss':'body';
+    sprite(pose,0,0,64,64,-34,-64);ctx.restore();
     if(attack?.type==='fly'&&!escape){
       const tankX=b.x-b.dir*17;
       const tankY=b.y-23;
@@ -679,9 +728,6 @@ function drawFighters(){
         box(x,tankY+drift,drift<15?3:2,1,drift<18?'#d6f5ff':drift<35?'#8bd8ff':'#5882ad');
       }
       line([[tankX-3,tankY],[tankX,tankY+8],[tankX+3,tankY]],'#d6f5ff');
-    }
-    if(attack&&attack.t<attack.wind){
-      box(b.x-3,b.y-70,6,7,'#ffc06a');box(b.x-3,b.y-60,6,3,'#ffc06a');
     }
   }
 }
@@ -758,14 +804,15 @@ function playFrame(graphics,mode,viewX,viewY,jss){
   for(const bomb of bombs)drawBomb(bomb);
   if(escape)drawChain(escape.x,escape.tip);
   if(attack?.type==='chainBomb'&&attack.t>=attack.wind){
-    const progress=clamp((attack.t-attack.wind)/.38,0,1);
-    const grip=b.y-31;
-    drawChain(attack.origin+attack.dir*14,CEILING+(grip-CEILING)*ease(progress));
+    const elapsed=attack.t-attack.wind;
+    const drop=ease(clamp(elapsed/.38,0,1));
+    const retract=ease(clamp((elapsed-1.02)/.25,0,1));
+    const grip=b.y-CHAIN_HAND_HEIGHT;
+    drawChain(b.x-b.dir*CHAIN_HAND_X,CEILING+(grip-CEILING)*drop*(1-retract));
   }
   drawFighters();
   for(const f of fx){ctx.globalAlpha=Math.max(0,f.life/f.max);box(f.x,f.y,f.size,f.size,f.color)}
   ctx.restore();
-  if(attack&&state==='play')text(names[attack.type],256,49,12,'#f7c0d9','center');
   // 標準のHP表示を、攻撃エフェクトの描画後に重ねます。
   api.showMyHP('HP');
   engine.mp.drawScore();
