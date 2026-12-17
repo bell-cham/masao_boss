@@ -76,7 +76,10 @@
     }
   }
 
-  const spriteNames = ["1", "2", "s1", "s2", "sh", "sh2", "hage1", "hage2", "wig"];
+  const spriteNames = [
+    "1", "2", "s1", "s2", "sh", "sh2", "hage1", "hage2", "wig",
+    "drop", "impact", "throw", "wind", "spread", "lightning", "tuck"
+  ];
   const blockAtlas = new Image();
   blockAtlas.src = params.filename_pattern;
   let sprites;
@@ -187,10 +190,15 @@
     let pose = ["1", "2"][animation];
     let facesRight = playerX > x + 16;
 
-    if (attack === 2 && tick === 0) {
-      state.target = playerX;
-
+    if (attack === 2) {
+      if (tick === 0) state.target = playerX;
+      if (tick <= lightningStrike + 6) pose = "lightning";
     }
+    if (attack === 3 && tick >= windStart - 7 && tick < windEnd) pose = "wind";
+    if ((attack === 0 || attack === 1 || attack === snowFeathers) && tick >= 8 && tick <= 42) {
+      pose = "spread";
+    }
+    if (attack === blockAttack && tick >= 8 && tick < 42) pose = "tuck";
 
     if (attack === 4) {
       if (tick === 0) {
@@ -261,7 +269,12 @@
         const airY = Math.min(floor - 155, landingY - 62);
         x = quake.x;
         y = quake.startY + (landingY - quake.startY) * drop ** 2;
-        pose = elapsed < 43 ? ["1", "2"][animation] : ["s1", "s2"][animation];
+        if (elapsed < 30) {
+          pose = elapsed < quakeDropTime ? "drop" : "impact";
+          facesRight = false;
+        } else {
+          pose = ["s1", "s2"][animation];
+        }
         if (elapsed >= 30 && elapsed < 43) y = landingY + (airY - landingY) * (elapsed - 30) / 13;
         if (elapsed >= 43) {
           const returnProgress = Math.min(1, (elapsed - 43) / 19);
@@ -278,7 +291,7 @@
         const windup = Math.sin(Math.PI * tick / wigRelease);
         x += (facesRight ? -1 : 1) * 14 * windup;
         y -= 17 * windup;
-        if (tick > 4) pose = ["s1", "s2"][animation];
+        if (tick > 4) pose = "throw";
       }
       if (wigIsOff(state)) pose = ["hage1", "hage2"][animation];
     }
@@ -580,7 +593,7 @@
     if (api.getMyHP() > 0 && (state.tick - windStart) % 7 === 0) {
       const index = (state.tick - windStart) / 7;
       state.feathers.push({ x: bossX + away * 12, y: api.getBossYReal() + 21 - (index % 3) * 15,
-        vx: away * (8 + (index % 3) * .8), vy: (index % 3 - 1) * .65, life: 70 });
+        vx: away * (8 + (index % 3) * .8), vy: (index % 3 - 1) * .65, life: 70, windborne: true });
     }
 
     ctx.save();
@@ -832,6 +845,10 @@
         shot.x = x;
         shot.y = y;
       } else {
+        if (shot.windborne && (state.attack !== 3 || state.tick >= windEnd)) {
+          shot.windborne = false;
+          shot.gravity = .18;
+        }
         shot.x += shot.vx;
         shot.y += shot.vy;
         shot.vy += shot.gravity ?? 0;

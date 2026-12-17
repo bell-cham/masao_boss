@@ -9,9 +9,9 @@
     body { margin: 0; padding: 2rem 1rem; color: #eee8ff; background: #151426; font-family: system-ui, sans-serif; }
     main { max-width: 540px; margin: auto; }
     h1 { margin: 0 0 1rem; font-size: 1.5rem; }
-    #game { background: #0c0b17; border: 1px solid #77709a; width: fit-content; max-width: 100%; }
-    #game canvas { max-width: 100%; height: auto; image-rendering: pixelated; display: block; }
-    .game-frame { position: relative; width: fit-content; max-width: 100%; }
+    #game { background: #0c0b17; border: 1px solid #77709a; width: fit-content; }
+    #game canvas { max-width: none; height: auto; image-rendering: pixelated; display: block; }
+    .game-frame { position: relative; width: fit-content; max-width: 100%; overflow-x: auto; }
     .boss-hp { position: absolute; inset: 10px 12px auto auto; width: min(40%, 180px); padding: 6px 9px 8px; color: #e7edff; background: #101426eb; border-left: 2px solid #8bd9f7; pointer-events: none; font: 600 11px/1.2 system-ui, sans-serif; letter-spacing: .14em; }
     .boss-hp__label { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
     .boss-hp__value { color: #b6daff; font-variant-numeric: tabular-nums; }
