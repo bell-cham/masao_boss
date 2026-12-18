@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ルナの隠れ家 | CANVASまさお</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #101522; color: #e6f1ff; font: 15px/1.6 system-ui, sans-serif; padding: 24px 14px; }
+    main { max-width: 550px; margin: auto; }
+    h1 { margin: 0 0 14px; font-size: 24px; }
+    #game-frame { width: fit-content; max-width: 100%; position: relative; border: 1px solid #506b81; }
+    #game { width: 512px; max-width: 100%; }
+    #game canvas { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+    #battle-hud { position: absolute; top: 7px; left: 7px; right: 7px; display: grid; gap: 4px; pointer-events: none; font-size: 12px; font-weight: 700; }
+    #battle-hud[hidden] { display: none; }
+    .health { padding: 3px 7px 5px; display: flex; align-items: center; justify-content: space-between; gap: 7px; background: #101b2bee; }
+    .boss { display:flex; align-items:center; gap:7px; min-width: 0; }
+    progress { width: clamp(42px, 23vw, 165px); height: 9px; accent-color: #7ee1ff; }
+    #status { color: #a4eaff; text-align: center; text-shadow: 0 1px 2px #02080f; }
+    h2 { font-size: 17px; margin-top: 20px; }
+    ul { margin: 0; padding-left: 1.4em; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>ルナの隠れ家</h1>
+    <div id="game-frame">
+      <div id="game" aria-label="ボス戦のゲーム画面"></div>
+      <div id="battle-hud" hidden>
+        <div class="health">
+          <span>自機 <span id="player-hp"></span></span>
+          <span class="boss">ルナ <progress id="boss-meter" aria-label="ルナのHP" max="20" value="20"></progress><span id="boss-hp"></span></span>
+        </div>
+        <div id="status"></div>
+      </div>
+    </div>
+    <h2>操作</h2>
+    <ul>
+      <li>←／→・4／6 で移動。方向キーを素早く2回押すと走ります。</li>
+      <li>スペース・Z でジャンプ。X で鉄球を撃ちます（射程2マス）。</li>
+      <li>P でポーズ、T でタイトルに戻ります。</li>
+    </ul>
+    <p>ゲーム画面をクリックすると開始します。</p>
+  </main>
+  <script src="CanvasMasao.js"></script>
+  <script src="battle.js"></script>
+</body>
+</html>
