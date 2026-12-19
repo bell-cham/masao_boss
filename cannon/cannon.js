@@ -12,6 +12,8 @@ const FLIGHT_HEIGHT=148, FLIGHT_SPEED=172;
 const COLUMN_DAMAGE=2;
 const RAIN_COUNT=40, RAIN_INTERVAL=.075, BLAST_DIRECTIONS=24;
 const GUARD_DASH=1.16, GUARD_JUMP=1.16, GUARD_HEIGHT=152;
+const GUARD_AFTERSHOCK=1.08, GUARD_VOLLEYS=[.36,.69];
+const GUARD_WAVE_TIME=.96, SHIELD_DURATION=2.6;
 const PIKACHU_ELECTRIC=100;
 const DASH_SPEED=300, GUARD_DASH_SPEED=390, VOLLEY_SPEED=150;
 const CHAIN_DROP=.36, CHAIN_LIFT=1.04;
@@ -51,7 +53,7 @@ const scoreValue=document.querySelector('#score-value');
 const highValue=document.querySelector('#high-value');
 const normal=['volley','gas','turtles','charge','dash','ricochet','mines','fly','wave'];
 const late=['rain','overload','chainBomb'];
-let state='title', p,b, shots, fx, zones, attack, cooldown, bag, time,electric,powerDelay,genLock,near,guardLock,gas,gasAge,shield,tank,escape,bombs,victorySent;
+let state='title', p,b, shots, fx, zones, attack, cooldown, bag, time,electric,powerDelay,genLock,near,guardLock,gas,gasAge,shield,tank,escape,bombs,victorySent,groundHits,groundShots;
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi));
 const between=(a,b)=>a+Math.random()*(b-a);
 function start(){
@@ -59,7 +61,7 @@ function start(){
   b={x:bossStart?bossStart[1].indexOf('T')*TILE+25:473,y:FLOOR,h:53,hp:MAX_HP,dir:-1,inv:0,vy:0,generatorStop:0,generatorVisit:false,walking:false,walkDistance:0};
   shots=[];fx=[];zones=[];bag=[];attack=null; tank=null; escape=null; bombs=[];
   time=electric=powerDelay=genLock=near=guardLock=gas=shield=0;cooldown=1;
-  gasAge=GAS_DURATION;victorySent=false;
+  gasAge=GAS_DURATION;victorySent=false;groundHits=0;groundShots=new Set();
   state='play';
 }
 function sparks(x,y,color,count=16){
@@ -68,9 +70,9 @@ function sparks(x,y,color,count=16){
     fx.push({x,y,vx:between(-145,145),vy:between(-170,85),life,max:life,color,size:Math.random()<.24?2:1});
   }
 }
-function hitPlayer(x,lethal=false,damage=1){
-  if(state!=='play'||(p.inv>0&&!lethal))return;
-  p.hp=lethal?0:Math.max(p.hp-damage,0);
+function hitPlayer(x,damage=1){
+  if(state!=='play'||p.inv>0)return;
+  p.hp=Math.max(p.hp-damage,0);
   p.inv=1.05;
   api.setMyHP(p.hp);
   if(p.hp>0){
@@ -106,6 +108,13 @@ function power(){
 function overlaps(x,y,h,w,other,ow){
   return Math.abs(x-other.x)<w+ow && y>other.y-other.h && y-h<other.y;
 }
+function playerOnGround(){
+  return api.getMyVY()===0&&api.getMyYReal()+TILE-ORIGIN>=FLOOR-1;
+}
+function chargeShield(){
+  shield=SHIELD_DURATION;
+  sparks(b.x,b.y-26,'#fff18e',32);
+}
 function setupIronShots(){
   const mp=engine.mp;
   api.setFireRange(IRON_RANGE/IRON_SPEED);
@@ -117,12 +126,23 @@ function setupIronShots(){
     original.call(this,x,y,kind);
     if(slot&&(slot.c===101||slot.c===106)){
       slot.vx=Math.sign(slot.vx)*IRON_SPEED;
+      if(groundShots.delete(slot))groundHits=0;
+      if(playerOnGround())groundShots.add(slot);
     }
   };
   mp.jmSet.ironShotConfigured=true;
 }
 function checkIronShots(){
   const mp=engine.mp;
+  if(!playerOnGround()){
+    groundHits=0;
+    groundShots.clear();
+  }
+  for(const shot of groundShots){
+    if(shot.c===101||shot.c===106)continue;
+    groundShots.delete(shot);
+    groundHits=0;
+  }
   for(const shot of mp.co_jm){
     if(shot.c!==101&&shot.c!==106)continue;
     const x=shot.x+15-LEFT,y=shot.y+15-ORIGIN;
@@ -130,15 +150,26 @@ function checkIronShots(){
     const touches=(center,left,right,top,bottom)=>
       Math.max(from,x)+5>=center-left&&Math.min(from,x)-5<=center+right&&y+5>=top&&y-5<=bottom;
     if(touches(b.x,20,20,b.y-b.h,b.y)){
+      const eligible=groundShots.delete(shot);
       if(shield>0){
+        if(eligible)groundHits=0;
         const direction=-Math.sign(shot.vx);
         const impactX=b.x+direction*25;
         fire(impactX,y,direction*IRON_SPEED/FRAME_SECONDS,0,'reflected');
         sparks(impactX,y,'#fff4ad',16);
       }else{
-        hitBoss('#ff92d5');
+        const previousHP=b.hp;
+        const hit=hitBoss('#ff92d5');
+        if(eligible){
+          groundHits=hit ? groundHits+previousHP-b.hp : 0;
+          if(state==='play'&&groundHits>=3){
+            groundHits=0;
+            chargeShield();
+          }
+        }
       }
     }else if(touches(generator,20,20,FLOOR-37,FLOOR)&&power()){
+      if(groundShots.delete(shot))groundHits=0;
       sparks(generator,FLOOR-19,'#ffe6a5',4);
     }else continue;
     shot.c=0;
@@ -156,7 +187,7 @@ function nextAttack(){
   begin(bag.pop());
 }
 function begin(type){
-  const data={chainBomb:[.28,2.42],volley:[.32,1.1],gas:[1.22,GAS_DURATION],turtles:[.44,.22],charge:[.33,.25],dash:[.44,.65],guard:[.23,GUARD_DASH+GUARD_JUMP],ricochet:[.38,.68],mines:[.46,.42],fly:[.35,FLIGHT_ASCENT+FLIGHT_DISTANCE/FLIGHT_SPEED+FLIGHT_DESCENT],wave:[.46,.35],rain:[.54,RAIN_COUNT*RAIN_INTERVAL],overload:[.85,1.40]}[type];
+  const data={chainBomb:[.28,2.42],volley:[.32,1.1],gas:[1.22,GAS_DURATION],turtles:[.44,.22],charge:[.33,.25],dash:[.44,.65],guard:[.23,GUARD_DASH+GUARD_JUMP+GUARD_AFTERSHOCK],ricochet:[.38,.68],mines:[.46,.42],fly:[.35,FLIGHT_ASCENT+FLIGHT_DISTANCE/FLIGHT_SPEED+FLIGHT_DESCENT],wave:[.46,.35],rain:[.54,RAIN_COUNT*RAIN_INTERVAL],overload:[.85,1.40]}[type];
   attack={type,t:0,wind:data[0],duration:data[0]+data[1],n:0,target:p.x,dir:Math.sign(p.x-b.x)||1,origin:b.x};
   if(type==='overload')attack.spots=[64,128,304,384,464,640,704];
 }
@@ -201,7 +232,7 @@ function runAttack(dt){
           sparks((col+offset+.5)*TILE,FLOOR-43,'#73d9f2',10);
         }
       });break;
-      case 'charge': interval(a,t,1,1,()=>{shield=2.6;sparks(b.x,b.y-26,'#fff18e',32)});break;
+      case 'charge': interval(a,t,1,1,chargeShield);break;
       case 'dash':
         b.x=clamp(b.x+a.dir*DASH_SPEED*dt,30,W-30);
         break;
@@ -214,19 +245,30 @@ function runAttack(dt){
           const progress=clamp((t-GUARD_DASH)/GUARD_JUMP,0,1);
           b.y=FLOOR-GUARD_HEIGHT*4*progress*(1-progress);
           b.dir=Math.sign(p.x-b.x)||b.dir;
-          if(progress>=.5&&a.n===0){
-            a.n=3;
+          if(progress>=GUARD_VOLLEYS[a.n]){
+            a.n++;
             const muzzleX=LEFT+b.x+b.dir*19;
             const muzzleY=ORIGIN+b.y-34;
             // mSet の電撃は発射した瞬間の自機座標を照準に使う。
             for(const offset of [-1,0,1]){
               engine.mp.mSet(Math.round(muzzleX-15+offset*10),Math.round(muzzleY-15+offset*6),PIKACHU_ELECTRIC);
             }
-            sparks(muzzleX-LEFT,muzzleY-ORIGIN,'#caefff',19);
+            sparks(muzzleX-LEFT,muzzleY-ORIGIN,'#caefff',36);
           }
-          if(progress===1&&a.n===3){
-            a.n++;
-            sparks(b.x,FLOOR-2,'#bdad92',12);
+          if(progress===1&&!a.landed){
+            a.landed=true;
+            const target=clamp(p.x,24,W-24);
+            for(const [offset,wind] of [[0,.58],[-142,.71],[142,.71]]){
+              const x=target+offset;
+              if(x<24||x>W-24)continue;
+              zones.push({kind:'guardArc',x,t:0,wind,duration:.20,h:FLOOR-CEILING,w:38});
+            }
+            sparks(b.x,FLOOR-4,'#c9f6ff',66);
+          }
+          if(t>=GUARD_DASH+GUARD_JUMP+GUARD_WAVE_TIME&&!a.aftershock){
+            a.aftershock=true;
+            for(const dir of [-1,1])fire(b.x,FLOOR-7,dir*300,0,'wave');
+            sparks(b.x,FLOOR-4,'#e4f6ff',44);
           }
         }
         break;
@@ -326,14 +368,14 @@ function updateBattle(dt){
   if(b.generatorStop>0)b.walking=false;
   if(!attack||!['fly','guard','chainBomb'].includes(attack.type)){b.vy+=850*dt;b.y=Math.min(FLOOR,b.y+b.vy*dt);if(b.y===FLOOR)b.vy=0}
   if(electric>0)for(const x of columns){
-    if(Math.abs(p.x-x)<19)hitPlayer(x,false,COLUMN_DAMAGE);
+    if(Math.abs(p.x-x)<19)hitPlayer(x,COLUMN_DAMAGE);
     if(Math.abs(b.x-x)<24){
       if(!b.electricTouch && hitBoss('#acffff',COLUMN_DAMAGE))b.electricTouch=true;
     }
   }
   if(!electric||!columns.some(x=>Math.abs(b.x-x)<24))b.electricTouch=false;
   if(gas>0&&p.y>FLOOR-gas)hitPlayer(p.x);
-  if(overlaps(p.x,p.y,p.h,10,b,20))hitPlayer(b.x,true);
+  if(overlaps(p.x,p.y,p.h,10,b,20))hitPlayer(b.x);
 }
 function updateReleasedAttacks(dt){
   updateBombs(dt);
@@ -611,6 +653,22 @@ function drawEffects(){
       drawMine(z);
       continue;
     }
+    if(z.kind==='guardArc'){
+      if(live){
+        box(left,CEILING,z.w,z.h,'#3d92ea61');
+        box(z.x-11,CEILING,22,z.h,'#8ecbf268');
+        for(const offset of [-11,0,11])bolt(z.x+offset,CEILING,FLOOR,offset?'#9be5ff':'#f6fcff');
+        for(let i=0;i<12;i++){
+          const u=(noise(z.x+i)+time*(.6+i*.08))%1;
+          box(z.x+(noise(i*7+z.x)-.5)*z.w,CEILING+u*z.h,2,4,'#d4f8ff');
+        }
+      }else{
+        box(left,CEILING,z.w,z.h,'#3870dd33');
+        for(const edge of [left,left+z.w-2])box(edge,CEILING,2,z.h,'#9fe6ff9c');
+        box(left,FLOOR-5,z.w,4,'#81cfff');
+      }
+      continue;
+    }
     if(live){
       box(left,y-z.h/2,z.w,z.h,'#d9509b36');
     }else{
@@ -682,6 +740,7 @@ function fighterFrame(){
   const activeTime=attack.t-attack.wind;
   if(attack.type==='guard'){
     if(activeTime<GUARD_DASH)return latePhase?'lateDash':'dash';
+    if(activeTime>=GUARD_DASH+GUARD_JUMP)return latePhase?'lateCrouch':'crouch';
     return latePhase?'lateJump':'jump';
   }
   if(attack.type==='chainBomb'){
