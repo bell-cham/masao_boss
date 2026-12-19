@@ -25,7 +25,7 @@ const meter = document.querySelector("#boss-meter");
 const cue = document.querySelector("#status");
 
 const normalMoves = ["lift", "drink", "hammer", "gaze", "breath", "bats", "dive", "comet", "ricochet"];
-const lateMoves = ["quake", "columns", "firewall", "collapse", "rings", "glide"];
+const lateMoves = ["quake", "columns", "firewall", "collapse", "rings", "glide", "counter"];
 const moves = {
   lift: ["念動浮揚", .52, 2.0],
   drink: ["酒瓶", .46, 1.06],
@@ -140,7 +140,7 @@ function damagePlayer(knockback = 0, amount = 1) {
 }
 function hitBoss() {
   const b = battle.boss;
-  if (b.inv > 0 || battle.result || battle.counter) return false;
+  if (b.inv > 0 || battle.result || battle.counter || battle.drinkBreak) return false;
   b.hp--;
   b.inv = .39;
   burst(b.x, b.y - 29, 22, WHITE);
@@ -185,6 +185,10 @@ function pickMove() {
   return deck.pop();
 }
 function beginMove(key) {
+  if (key === "counter") {
+    if (battle.boss.hp <= LATE_HP) beginCounter();
+    return;
+  }
   const b = battle.boss, p = battle.player;
   const [label, wind, active] = moves[key];
   b.dir = Math.sign(p.x - b.x) || b.dir;
@@ -502,14 +506,14 @@ function advanceCounter() {
       }
     }
     if (beam.fired && beam.age < COUNTER_FLASH + .23 && Math.abs(p.x - beam.x) < 45) {
-      damagePlayer(p.x < beam.x ? -1 : 1, 3);
+      damagePlayer(p.x < beam.x ? -1 : 1);
     }
   }
   c.beams = c.beams.filter(beam => beam.age < COUNTER_FLASH + .38);
   for (const gate of c.gates) {
     gate.age += DT;
     gate.x += gate.dir * 295 * DT;
-    if (Math.abs(p.x - gate.x) < 23 && p.y >= FLOOR - 44) damagePlayer(gate.dir, 2);
+    if (Math.abs(p.x - gate.x) < 23 && p.y >= FLOOR - 44) damagePlayer(gate.dir);
   }
   c.gates = c.gates.filter(gate => gate.age < .57);
   if (c.age >= COUNTER_END) {
@@ -547,9 +551,11 @@ function checkPlayerAttacks() {
       bat.life = 0;
       burst(bat.x, bat.y, 16);
       if (battle.groundShots.delete(shot)) battle.groundHits = 0;
-    } else if (!battle.counter && !battle.drinkBreak && intersects(b.x, b.y - 29, 19, 28)) {
+    } else if (!battle.counter && (!battle.drinkBreak || battle.drinkBreak.phase === "return") &&
+        intersects(b.x, b.y - 29, 19, 28)) {
       const groundedShot = battle.groundShots.delete(shot);
-      if (hitBoss() && groundedShot && !battle.result && ++battle.groundHits === 3) beginCounter();
+      if (battle.drinkBreak?.phase === "return") burst(x, y, 12, "#a2f2ff");
+      else if (hitBoss() && groundedShot && !battle.result && ++battle.groundHits === 3) beginLongDodge();
     } else continue;
     shot.c = 0;
     mp.jm_kazu = Math.max(0, mp.jm_kazu - 1);
@@ -624,7 +630,7 @@ function updateHazards() {
       continue;
     }
     if (shot.life > 0 && Math.abs(p.x - shot.x) < 12 + radius && Math.abs(p.y - 15 - shot.y) < 16 + radius) {
-      damagePlayer(shot.kind === "thrownHammer" ? Math.sign(shot.vx) : 0, shot.kind === "counterOrb" ? 2 : 1);
+      damagePlayer(shot.kind === "thrownHammer" ? Math.sign(shot.vx) : 0);
       // 松明と酒瓶は自機をかすめても床まで進み、着地演出を起こす。
       if (shot.kind !== "bottle" && shot.kind !== "torch" && !battle.result) shot.life = 0;
     }
@@ -684,6 +690,7 @@ function updateDrinkBreak() {
     if (pause.remaining <= 0) {
       b.drinks = 0;
       pause.phase = "return";
+      burst(b.x, b.y - 32, 36, CYAN);
       pause.target = clamp(battle.player.x - 105, pause.x + 142, HOME - 45);
     }
   } else {
@@ -696,6 +703,18 @@ function updateDrinkBreak() {
 }
 
 const dodgeModes = ["run", "jump", "fly"];
+
+function beginLongDodge() {
+  const b = battle.boss, p = battle.player;
+  const left = clamp(b.x - 242, 42, HOME - 12);
+  const right = clamp(b.x + 242, 42, HOME - 12);
+  const target = Math.abs(p.x - left) > Math.abs(p.x - right) ? left : right;
+  battle.groundHits = 0;
+  battle.groundShots.clear();
+  battle.action = null;
+  battle.dodge = { kind: "jump", target, duration: .92, age: 0, startX: b.x, startY: b.y };
+  burst(b.x, b.y - 5, 25, "#93b9e3");
+}
 
 function beginDodge() {
   const b = battle.boss, p = battle.player;
@@ -719,8 +738,17 @@ function advanceDodge() {
   const b = battle.boss, d = battle.dodge;
   d.age = Math.min(d.age + DT, d.duration);
   const ratio = d.age / d.duration;
-  walkBoss(d.target, d.kind === "fly" ? 205 : 245, 0);
-  if (d.kind === "jump" || d.kind === "fly") {
+  if (d.startX !== undefined) {
+    const previous = b.x;
+    b.x = mix(d.startX, d.target, ratio * ratio * (3 - 2 * ratio));
+    b.dir = Math.sign(d.target - d.startX) || b.dir;
+    b.stride += Math.abs(b.x - previous);
+    const height = Math.min(FLOOR - safeRoof(b.x) - 64,
+      (FLOOR - d.startY) * (1 - ratio) + 115 * 4 * ratio * (1 - ratio));
+    b.y = FLOOR - Math.max(0, height);
+    if (ratio === 1) burst(b.x, FLOOR - 4, 19, "#9ec4ea");
+  } else walkBoss(d.target, d.kind === "fly" ? 205 : 245, 0);
+  if (d.startX === undefined && (d.kind === "jump" || d.kind === "fly")) {
     const clearance = Math.max(0, FLOOR - safeRoof(b.x) - 64);
     const arc = d.kind === "jump" ? 4 * ratio * (1 - ratio) : clamp(Math.min(ratio, 1 - ratio) / .24, 0, 1);
     b.y = FLOOR - Math.min(clearance, d.kind === "jump" ? 68 : 106) * arc;
@@ -1257,6 +1285,14 @@ function playFrame(graphics, mode, viewX, viewY, jss) {
   ctx.imageSmoothingEnabled = false;
   ctx.translate(LEFT - viewX, ORIGIN - viewY);
   drawBoss();
+  if (battle.drinkBreak?.phase === "return") {
+    const pulse = .5 + .5 * Math.sin(battle.time * 12);
+    ctx.save();
+    ctx.globalAlpha = .44 + pulse * .42;
+    ring(b.x, b.y - 32, 23 + pulse * 5, CYAN, 1.21, 35);
+    ring(b.x, b.y - 3, 24, WHITE, .23, 29);
+    ctx.restore();
+  }
   drawCounter();
   drawEffects();
   drawPlayerStone();
